@@ -39,12 +39,13 @@ method.
 > `fifomu.Mutex` is an ordinary panic, with the same message `sync.Mutex`
 > reports. In `sync.Mutex` it is a fatal error that cannot be recovered.
 
-> **Misuse.** These guarantees are for callers that pair every `Unlock`
-> with a `Lock`. As with `sync.Mutex`, an `Unlock` with no matching `Lock`
-> releases a mutex that someone else holds, so mutual exclusion and
-> ordering are lost for the callers involved. `fifomu` does guarantee that
-> the damage is contained: no caller is left blocked forever, and the mutex
-> ends up unlocked and usable.
+> **Misuse is not supported.** These guarantees are for callers that pair
+> every `Unlock` with a `Lock`. As with `sync.Mutex`, an `Unlock` with no
+> matching `Lock` releases a mutex that someone else holds, so mutual
+> exclusion and ordering are lost for the callers involved. `fifomu` is
+> written to contain the damage, so that other callers are not left blocked
+> and the mutex recovers once its holders have unlocked it. That is tested,
+> but it is a best-effort defense, not part of the API contract.
 
 Note: unless you need the FIFO behavior, you should prefer `sync.Mutex`.
 For typical workloads, its "greedy-relock" behavior requires less goroutine
@@ -154,7 +155,8 @@ list of waiters.
   channel. If that holder hasn't queued yet, it finds its ticket being
   served when it gets there. No spinning.
 - **`LockContext`** adds a `<-ctx.Done()` arm to the block. If `ctx`
-  fires before the signal, the caller re-acquires the inner mutex and
+  fires, the caller re-acquires the inner mutex. If the signal has arrived
+  in the meantime it owns the mutex and returns `nil`; otherwise it
   abandons its ticket, returning `context.Cause(ctx)`. An abandoned ticket
   can't just be forgotten, because `Unlock` has to tell it apart from a
   ticket whose holder hasn't queued yet. So it becomes a tombstone that
@@ -222,8 +224,9 @@ The test binary exercises:
   it is itself tested: protocol bugs seeded on purpose must be caught.
 - Misuse tests: an `Unlock` with no matching `Lock`, racing the calls
   around it, must not leave any caller blocked or the mutex unusable.
-  The model checker explores the same thing exhaustively, and a nil
-  `Context` is rejected before it can take a place in line.
+  The model checker explores the same thing exhaustively, a randomized
+  stress test looks for it in the code itself, and a nil `Context` is
+  rejected before it can take a place in line.
 - A chaos test: 20 goroutines for 2 seconds, each picking a random
   operation, with an atomic counter asserting at most one holder at a
   time.

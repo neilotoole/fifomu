@@ -50,15 +50,18 @@
 //
 // # Misuse
 //
-// The guarantees above are for callers that pair every Unlock with a
-// Lock. An Unlock with no matching Lock, on a mutex that someone else
-// holds or is about to be handed, releases their hold, exactly as it
-// would with a sync.Mutex: mutual exclusion and ordering are lost for
-// the callers involved, and one of them will later find the mutex
-// already unlocked and panic. What fifomu does promise is that the
-// damage is contained. No caller is left blocked forever, and once the
-// stray calls have returned the Mutex is unlocked, consistent and
-// usable.
+// Misuse is not supported. The guarantees above are for callers that
+// pair every Unlock with a Lock. An Unlock with no matching Lock, on a
+// mutex that someone else holds or is about to be handed, releases
+// their hold, exactly as it would with a sync.Mutex: mutual exclusion
+// and ordering are lost for the callers involved, and one of them may
+// later find the mutex already unlocked and panic.
+//
+// The package is written to contain that damage, so that other
+// callers are not left blocked, and so that the Mutex is unlocked,
+// consistent and usable again once every caller that acquired it has
+// unlocked it. This is tested, but it is a best-effort defense and
+// not part of the API contract.
 //
 // # How it works
 //
@@ -148,8 +151,8 @@ type Mutex struct {
 //
 // The invariants describe correct use. A stray Unlock (one with no
 // matching Lock) breaks 1, 2 and 5 for a while; handoff and repair
-// are written to restore them, and that is all they promise then.
-// See the package documentation, under Misuse.
+// are written to restore them, on a best-effort basis. See the
+// package documentation, under Misuse.
 //
 //  1. serving <= next. The tickets in [serving, next) are the
 //     outstanding ones. Each is either held by exactly one caller, or
@@ -370,9 +373,9 @@ func (m *Mutex) TryLock() bool {
 //
 // An Unlock with no matching Lock does not always panic. If another
 // caller holds m, or is being handed it, the stray Unlock releases
-// that caller's hold instead, as it would with a sync.Mutex, and the
-// panic falls to whichever caller unlocks last. See the package
-// documentation, under Misuse, for what is still guaranteed then.
+// that caller's hold instead, as it would with a sync.Mutex. The
+// panic may then fall to a caller that unlocks later, or to nobody.
+// See the package documentation, under Misuse.
 //
 // Other panic paths (in particular the waiter-pool-invariant
 // panic in waiter.signal) are bug-detector panics and not
@@ -473,8 +476,12 @@ func (m *Mutex) handoff() {
 		if due {
 			return
 		}
-		// e was behind serving (see above). Whoever serving is on
-		// now still needs telling.
+		// e was behind serving (see above). Go on to whoever serving
+		// is on now. This is belt and braces: every Unlock that
+		// advances serving onto an issued ticket calls handoff, so
+		// there are as many calls as there are waiters to wake, and
+		// the model checker cannot tell the difference if each call
+		// stops here. Going on does not depend on that count.
 	}
 }
 
@@ -503,7 +510,9 @@ func (m *Mutex) repair() {
 
 // before reports whether ticket a was issued before ticket b. The
 // comparison is on the signed difference, so that ordering survives
-// the ticket counter wrapping around.
+// the ticket counter wrapping around. It is only meaningful for
+// tickets less than 2^63 apart, which any two tickets in use at the
+// same time are: that many calls to Lock would take centuries.
 func before(a, b uint64) bool {
 	return int64(a-b) < 0 //nolint:gosec // wraparound-safe ordering
 }
