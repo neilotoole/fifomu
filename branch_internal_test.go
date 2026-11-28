@@ -342,8 +342,13 @@ func TestLockContext_SignalBeatsCancel(t *testing.T) {
 		m.handoff()
 		m.mu.Unlock()
 
-		if err := <-done; err != nil {
-			t.Fatalf("LockContext = %v, want nil: it was handed the mutex", err)
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Fatalf("LockContext = %v, want nil: it was handed the mutex", err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("LockContext did not return after it was handed the mutex")
 		}
 		if m.TryLock() {
 			t.Fatal("mutex not held after LockContext returned nil")

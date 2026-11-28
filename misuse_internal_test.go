@@ -3,15 +3,17 @@ package fifomu
 import (
 	"context"
 	"testing"
+	"time"
 )
 
 // This file covers misuse: an Unlock with no matching Lock, and a nil
 // Context. No mutex can keep its promises to a caller that does
 // either, and fifomu does not try to. Like a sync.Mutex, it lets a
-// stray Unlock release a mutex that someone else holds. What these
-// tests pin down is that the damage stops there: nobody is left
-// waiting for a signal that will never come, and the mutex goes on
-// working for everyone else.
+// stray Unlock release a mutex that someone else holds. The package
+// is written so that the damage stops there, as a best-effort defense
+// rather than a documented guarantee, and these tests pin that down:
+// nobody is left waiting for a signal that will never come, and the
+// mutex goes on working for everyone else.
 //
 // TestModel_Misuse checks the same thing over every interleaving of a
 // model of the code. These tests check the code itself, on the
@@ -29,8 +31,13 @@ func requireUsable(t *testing.T, m *Mutex) {
 	m.Lock()
 	w := queueLockContext(t, m)
 	m.Unlock()
-	if err := <-w.done; err != nil {
-		t.Fatalf("a waiter queued after the misuse was not served: %v", err)
+	select {
+	case err := <-w.done:
+		if err != nil {
+			t.Fatalf("a waiter queued after the misuse was not served: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("a waiter queued after the misuse was not served")
 	}
 	m.Unlock()
 	requireUnlocked(t, m)
@@ -39,16 +46,34 @@ func requireUsable(t *testing.T, m *Mutex) {
 // startUnlock runs m.Unlock in a goroutine and returns once it has
 // advanced serving to want. The caller holds m.mu, so an Unlock that
 // needs to hand off is parked there, between its two halves.
-func startUnlock(t *testing.T, m *Mutex, want uint64) <-chan struct{} {
+//
+// The returned channel delivers what the Unlock panicked with, or nil.
+// None of the Unlocks started this way should panic: each finds a
+// ticket outstanding. A panic from the handoff, such as a waiter
+// being signaled twice, must not be lost.
+func startUnlock(t *testing.T, m *Mutex, want uint64) <-chan any {
 	t.Helper()
-	done := make(chan struct{})
+	done := make(chan any, 1)
 	go func() {
-		defer close(done)
-		defer func() { _ = recover() }()
+		defer func() { done <- recover() }()
 		m.Unlock()
 	}()
 	waitFor(t, "Unlock to advance serving", func() bool { return m.serving.Load() == want })
 	return done
+}
+
+// requireReturns waits for an Unlock begun by startUnlock and asserts
+// that it returned without panicking.
+func requireReturns(t *testing.T, what string, done <-chan any) {
+	t.Helper()
+	select {
+	case r := <-done:
+		if r != nil {
+			t.Fatalf("%s panicked: %v", what, r)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatalf("%s did not return", what)
+	}
 }
 
 // TestMisuse_RacingUnlocksDoNotStrandWaiters is the case that used to
@@ -68,8 +93,8 @@ func TestMisuse_RacingUnlocksDoNotStrandWaiters(t *testing.T) {
 	u1 := startUnlock(t, &m, 1)
 	u2 := startUnlock(t, &m, 2) // the stray one
 	m.mu.Unlock()
-	<-u1
-	<-u2
+	requireReturns(t, "the first Unlock", u1)
+	requireReturns(t, "the stray Unlock", u2)
 
 	// The stray Unlock released ticket 1's hold before it began, so
 	// both waiters are let through, as with a sync.Mutex.
@@ -96,12 +121,36 @@ func TestMisuse_StrayUnlockReturnsBeforeHandoff(t *testing.T) {
 	m.mu.Lock()
 	u1 := startUnlock(t, &m, 1)
 	u2 := startUnlock(t, &m, 2)
-	<-u2 // it had nobody to tell, so it never needed m.mu
+	// It had nobody to tell, so it never needed m.mu.
+	requireReturns(t, "the stray Unlock", u2)
 	m.mu.Unlock()
-	<-u1
+	requireReturns(t, "the first Unlock", u1)
 
 	requireAcquires(t, "the waiter serving had passed", b)
 	requireUnlockPanics(t, &m) // the waiter's own Unlock: already spent
+	requireUsable(t, &m)
+}
+
+// TestMisuse_OneHandoffWakesEveryWaiterServingHasPassed covers a
+// single call to handoff that finds more than one waiter due: one
+// that serving has passed, and the one it is on. It must not stop at
+// the first. (In practice each of the Unlocks that advanced serving
+// makes its own call, so stopping would go unnoticed; this pins the
+// behavior down without relying on that.)
+func TestMisuse_OneHandoffWakesEveryWaiterServingHasPassed(t *testing.T) {
+	var m Mutex
+	m.Lock() // ticket 0
+
+	b := queueLock(t, &m) // ticket 1
+	c := queueLock(t, &m) // ticket 2
+
+	m.serving.Store(2) // two Unlocks have advanced serving
+	m.unlockSlow()     // but only one handoff
+
+	requireAcquires(t, "the waiter serving had passed", b)
+	requireAcquires(t, "the waiter being served", c)
+	m.Unlock()
+	requireUnlockPanics(t, &m)
 	requireUsable(t, &m)
 }
 
@@ -120,8 +169,8 @@ func TestMisuse_HandoffDropsTombstoneBehindServing(t *testing.T) {
 	u1 := startUnlock(t, &m, 1) // onto the tombstone
 	u2 := startUnlock(t, &m, 2) // stray: past it
 	m.mu.Unlock()
-	<-u1
-	<-u2
+	requireReturns(t, "the first Unlock", u1)
+	requireReturns(t, "the stray Unlock", u2)
 
 	requireAcquires(t, "the waiter behind the tombstone", c)
 	m.Unlock()
