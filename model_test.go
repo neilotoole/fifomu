@@ -24,32 +24,37 @@ import (
 // sync/atomic guarantees.
 //
 // A step contains at most one access to shared lock-free state (next,
-// serving, or the inner mutex itself). Work on the waiter list and on
-// waiter channels is folded into the step that holds or releases the
-// inner mutex, since nothing else can observe it in between.
+// serving, or the inner mutex itself). Work on the waiter list is
+// folded into a neighboring step taken under the inner mutex, since
+// nothing else can observe the list in between. Signaling a waiter is
+// not folded into the release of the inner mutex that follows it: the
+// waiter can run as soon as it is signaled.
 
 // Program counters: where a model thread is within an operation.
 const (
-	pcStart    = iota // about to begin the next operation
-	pcFast            // Lock: took a ticket; about to load serving
-	pcLockMu          // lockSlow: about to take m.mu
-	pcRegister        // lockSlow: holds m.mu; served check, then insert
-	pcWait            // blocked on the waiter channel
-	pcCancelMu        // lockContextSlow: ctx is done; about to take m.mu
-	pcCancel          // lockContextSlow: holds m.mu; tryReceive, or tombstone the element
-	pcRollback        // abandon: holds m.mu; CAS next back
-	pcTryCAS          // TryLock: loaded serving; about to CAS next
-	pcUnlock0         // Unlock: about to load serving
-	pcUnlock1         // Unlock: about to load next (unlocked check)
-	pcUnlock2         // Unlock: about to CAS serving
-	pcUnlock3         // Unlock: about to load next (anyone to tell?)
-	pcUnlockMu        // unlockSlow: about to take m.mu
-	pcRepair0         // repair: holds m.mu; about to load serving
-	pcRepair1         // repair: holds m.mu; about to load next
-	pcRepair2         // repair: holds m.mu; about to CAS next up to serving
-	pcHandoff         // handoff: holds m.mu; load serving, inspect the front
-	pcSkip            // handoff: holds m.mu; CAS serving past a tombstone
-	pcDone            // program finished
+	pcStart          = iota // about to begin the next operation
+	pcFast                  // Lock: took a ticket; about to load serving
+	pcLockMu                // lockSlow: about to take m.mu
+	pcRegister              // lockSlow: holds m.mu; about to load serving (served)
+	pcRegisterAct           // lockSlow: holds m.mu; return if served, else insert; release m.mu
+	pcWait                  // blocked on the waiter channel
+	pcCancelMu              // lockContextSlow: ctx is done; about to take m.mu
+	pcCancel                // lockContextSlow: holds m.mu; tryReceive, or tombstone the element
+	pcRollback              // abandon: holds m.mu; CAS next back
+	pcTryCAS                // TryLock: loaded serving; about to CAS next
+	pcUnlock0               // Unlock: about to load serving
+	pcUnlock1               // Unlock: about to load next (unlocked check)
+	pcUnlock2               // Unlock: about to CAS serving
+	pcUnlock3               // Unlock: about to load next (anyone to tell?)
+	pcUnlockMu              // unlockSlow: about to take m.mu
+	pcRepair0               // repair: holds m.mu; about to load serving
+	pcRepair1               // repair: holds m.mu; about to load next
+	pcRepair2               // repair: holds m.mu; about to CAS next up to serving
+	pcHandoff               // handoff: holds m.mu; about to load serving
+	pcHandoffAct            // handoff: holds m.mu; act on the front of the list
+	pcSkip                  // handoff: holds m.mu; CAS serving past a tombstone
+	pcHandoffRelease        // handoff: signaled the waiter being served; about to release m.mu
+	pcDone                  // program finished
 )
 
 // Mutations that break the protocol on purpose. The checker must
@@ -235,10 +240,18 @@ func (st *modelState) step(i int, bug modelBug) ([]*modelState, error) {
 		t.pc++ // each *Mu pc is followed by the pc that runs under m.mu
 		return []*modelState{c}, nil
 
-	case pcRegister: // if m.served(t) {...}; m.waiters.insert(t, w); m.mu.Unlock()
+	case pcRegister: // served: m.serving.Load()
+		c, t := next()
+		t.s = c.serving
+		t.pc = pcRegisterAct
+		return []*modelState{c}, nil
+
+	case pcRegisterAct: // if served { m.mu.Unlock(); return }; m.waiters.insert(t, w); m.mu.Unlock()
 		c, t := next()
 		c.mu = -1
-		if bug != bugNoServedRecheck && c.serving >= t.ticket {
+		served := t.s >= t.ticket
+		t.s = 0
+		if bug != bugNoServedRecheck && served {
 			c.acquire(i)
 		} else {
 			c.insert(t.ticket, i)
@@ -322,7 +335,7 @@ func (st *modelState) step(i int, bug modelBug) ([]*modelState, error) {
 	case pcUnlock0, pcUnlock1, pcUnlock2, pcUnlock3:
 		return st.stepUnlock(i, bug)
 
-	case pcRepair0, pcRepair1, pcRepair2, pcHandoff, pcSkip:
+	case pcRepair0, pcRepair1, pcRepair2, pcHandoff, pcHandoffAct, pcSkip, pcHandoffRelease:
 		return st.stepHandoff(i, bug)
 	}
 	return nil, nil // pcDone
@@ -423,18 +436,26 @@ func (st *modelState) stepHandoff(i int, bug modelBug) ([]*modelState, error) {
 		t.pc = pcRepair0
 		return []*modelState{c}, nil
 
-	case pcHandoff: // one iteration of the loop in handoff
+	case pcHandoff: // e := m.waiters.front(); if e == nil { return }; s := m.serving.Load()
+		c, t := next()
+		if len(c.list) == 0 {
+			c.mu = -1
+			c.finishOp(i)
+			return []*modelState{c}, nil
+		}
+		t.s = c.serving
+		t.pc = pcHandoffAct
+		return []*modelState{c}, nil
+
+	case pcHandoffAct: // the rest of one iteration of the loop in handoff
 		c, t := next()
 		done := func() ([]*modelState, error) {
 			c.mu = -1
 			c.finishOp(i)
 			return []*modelState{c}, nil
 		}
-		if len(c.list) == 0 {
-			return done()
-		}
 		front := c.list[0]
-		s := c.serving // s := m.serving.Load()
+		s := t.s
 		if bug == bugHandoffIgnoresServing {
 			s = max(s, front.hi) // pretend the front is always due
 		}
@@ -446,11 +467,11 @@ func (st *modelState) stepHandoff(i int, bug modelBug) ([]*modelState, error) {
 		}
 		if front.owner == -1 {
 			if front.hi >= s {
-				t.s = c.serving
-				t.pc = pcSkip
+				t.pc = pcSkip // with t.s, the value the CAS expects
 				return []*modelState{c}, nil
 			}
 			c.list = c.list[1:]
+			t.pc = pcHandoff
 			return []*modelState{c}, nil // continue
 		}
 		if c.threads[front.owner].signal {
@@ -459,9 +480,19 @@ func (st *modelState) stepHandoff(i int, bug modelBug) ([]*modelState, error) {
 		c.threads[front.owner].signal = true // w.signal()
 		c.list = c.list[1:]
 		if front.lo == s || bug == bugHandoffIgnoresServing {
-			return done()
+			// The waiter can run from here on, while this thread
+			// still holds m.mu.
+			t.pc = pcHandoffRelease
+			return []*modelState{c}, nil
 		}
+		t.pc = pcHandoff
 		return []*modelState{c}, nil // continue
+
+	case pcHandoffRelease: // return, and m.mu.Unlock()
+		c, _ := next()
+		c.mu = -1
+		c.finishOp(i)
+		return []*modelState{c}, nil
 
 	case pcSkip: // m.serving.CompareAndSwap(s, e.hi+1); continue
 		c, t := next()
@@ -538,7 +569,7 @@ func (st *modelState) check() error {
 func (st *modelState) handoffPending() bool {
 	for i := range st.threads {
 		switch st.threads[i].pc {
-		case pcUnlock3, pcUnlockMu, pcRepair0, pcRepair1, pcRepair2, pcHandoff, pcSkip:
+		case pcUnlock3, pcUnlockMu, pcRepair0, pcRepair1, pcRepair2, pcHandoff, pcHandoffAct, pcSkip:
 			return true
 		default:
 		}
@@ -583,6 +614,25 @@ func (st *modelState) checkFinal() error {
 	return nil
 }
 
+// successors returns every state reachable from st in one step by any
+// thread. progress reports whether at least one of those steps is
+// something other than a LockContext waiter's ctx firing.
+func (st *modelState) successors(bug modelBug) (succ []*modelState, progress bool, err error) {
+	for i := range st.threads {
+		next, err := st.step(i, bug)
+		if err != nil {
+			return nil, false, err
+		}
+		for _, c := range next {
+			if st.threads[i].pc != pcWait || c.threads[i].pc != pcCancelMu {
+				progress = true
+			}
+		}
+		succ = append(succ, next...)
+	}
+	return succ, progress, nil
+}
+
 // explore visits every state reachable from the given programs, one
 // per thread, and returns the first property violation, if any.
 func explore(progs []string, bug modelBug) (states int, err error) {
@@ -602,25 +652,30 @@ func explore(progs []string, bug modelBug) (states int, err error) {
 			return len(seen), err
 		}
 
-		moved := false
-		for i := range st.threads {
-			succ, err := st.step(i, bug)
-			if err != nil {
-				return len(seen), err
-			}
-			for _, c := range succ {
-				moved = true
-				k := c.key()
-				if _, ok := seen[k]; !ok {
-					seen[k] = struct{}{}
-					stack = append(stack, c)
-				}
+		succ, progress, err := st.successors(bug)
+		if err != nil {
+			return len(seen), err
+		}
+		for _, c := range succ {
+			k := c.key()
+			if _, ok := seen[k]; !ok {
+				seen[k] = struct{}{}
+				stack = append(stack, c)
 			}
 		}
+		moved := len(succ) > 0
 		if !moved {
 			if err := st.checkFinal(); err != nil {
 				return len(seen), err
 			}
+		} else if !progress {
+			// Nothing can happen unless a ctx fires. A ctx need never
+			// fire, so the LockContext callers waiting here are
+			// stranded just as surely as a Lock caller would be: that
+			// they could still give up does not make it less of a
+			// lost wakeup.
+			return len(seen), fmt.Errorf("stranded: only a ctx firing can make progress; next=%d serving=%d list=%v",
+				st.next, st.serving, st.list)
 		}
 	}
 	return len(seen), nil
@@ -779,6 +834,17 @@ func TestModel_CatchesSeededBugs(t *testing.T) {
 		})
 	}
 
+	// The same holds once a stray Unlock is in play, where the checks
+	// are otherwise much weaker: a dropped tombstone leaves serving
+	// on a ticket nobody holds, with the waiters behind it able to
+	// leave only by giving up.
+	misuseContextOnly := slices.DeleteFunc(modelMisuseConfigs(3, 2), func(progs []string) bool {
+		return strings.Contains(strings.Join(progs, ""), "L")
+	})
+	t.Run("misuse, LockContext waiters only/canceled waiter leaves no tombstone", func(t *testing.T) {
+		requireCaught(t, misuseContextOnly, bugNoTombstone)
+	})
+
 	// Bugs that only a stray Unlock exposes.
 	misuse := map[string]modelBug{
 		"handoff ignores a waiter behind serving": bugHandoffIgnoresStale,
@@ -829,6 +895,39 @@ func TestModel_CheckRejectsLostWakeup(t *testing.T) {
 	err := st.check()
 	if err == nil || !strings.Contains(err.Error(), "lost wakeup") {
 		t.Fatalf("check() = %v, want a lost wakeup", err)
+	}
+}
+
+// TestModel_OnlyCancellationCanProgress pins the check in explore
+// that a state is a lost wakeup if nothing can happen in it unless a
+// ctx fires. Here serving is on ticket 1, which nobody holds and no
+// tombstone covers, and a LockContext waiter is queued behind it at
+// ticket 2. In a misuse program the per-state checks accept this: the
+// waiter is ahead of serving. And the waiter could still give up and
+// leave everything tidy. Only the progress test shows that it is
+// stranded.
+func TestModel_OnlyCancellationCanProgress(t *testing.T) {
+	st := &modelState{
+		mu:      -1,
+		misuse:  true,
+		next:    3,
+		serving: 1,
+		list:    []modelElem{{lo: 2, hi: 2, owner: 0}},
+		threads: []modelThread{
+			{prog: "CX", pc: pcWait, ticket: 2},
+			{prog: "C", ip: 1, pc: pcDone},
+			{prog: "C", ip: 1, pc: pcDone},
+		},
+	}
+	if err := st.check(); err != nil {
+		t.Fatalf("check() = %v; this state is meant to pass the per-state checks", err)
+	}
+	succ, progress, err := st.successors(bugNone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(succ) != 1 || progress {
+		t.Fatalf("successors = %d, progress = %v; want only the waiter's ctx firing", len(succ), progress)
 	}
 }
 
