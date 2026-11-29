@@ -48,11 +48,11 @@
 // only when the pool is empty, as it is at first and may be again after
 // a garbage collection.
 //
-// Under contention fifomu is slower than sync.Mutex, and that cost is
-// inherent to strict ordering. When the lock is released it goes to the
-// next ticket holder, even if that goroutine isn't running yet; until it
-// runs, the lock sits idle and everyone behind it waits. sync.Mutex would
-// let a running goroutine take it instead.
+// Under contention fifomu is slower than sync.Mutex, and most of that
+// cost is inherent to strict ordering. When the lock is released it
+// goes to the next ticket holder, even if that goroutine isn't running
+// yet; until it runs, the lock sits idle and everyone behind it waits.
+// sync.Mutex would let a running goroutine take it instead.
 //
 // # How it works
 //

@@ -163,7 +163,7 @@ runs, with its variation, as reported by
   call never allocates, and a caller that has to wait reuses pooled
   objects.
 
-The contended cost is inherent to strict ordering. When the lock is
+Most of the contended cost is inherent to strict ordering. When the lock is
 released it goes to the next ticket holder, even if that goroutine isn't
 running yet; until it runs, the lock sits idle and everyone behind it
 waits. `sync.Mutex` would let a running goroutine take it instead.
