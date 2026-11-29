@@ -2,21 +2,25 @@
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 
-// Package fifomu provides a Mutex whose Lock method grants the lock to
-// callers in the order in which they called it. This is in contrast to
-// sync.Mutex, where a single goroutine can repeatedly lock and unlock and
-// relock the mutex without handing off to other lock waiter goroutines
-// (that is, until after a 1ms starvation threshold, at which point
-// sync.Mutex enters a FIFO "starvation mode" for those starved waiters,
-// but that's too late for some use cases).
+// Package fifomu provides a Mutex that grants the lock in strict
+// first-come, first-served order: each caller takes a ticket as it enters
+// Lock, and tickets are served in sequence.
+//
+// This is in contrast to sync.Mutex, where a single goroutine can
+// repeatedly unlock and relock the mutex without handing off to the
+// goroutines waiting for it. sync.Mutex does switch to a FIFO "starvation
+// mode" once a waiter has been starved for 1ms, but that is too late for
+// some use cases.
 //
 // fifomu.Mutex is API-compatible with sync.Mutex (it implements sync.Locker
 // and provides the same TryLock/Lock/Unlock methods) and adds a
-// context-aware Mutex.LockContext method. There are two deliberate
-// differences from sync.Mutex: Mutex.TryLock never takes the lock ahead of
-// a caller that already holds a ticket for it, and unlocking an unlocked
-// Mutex is a recoverable panic rather than a fatal error. See
-// Mutex.TryLock and Mutex.Unlock for details.
+// context-aware Mutex.LockContext method. There are two differences from
+// sync.Mutex: Mutex.TryLock never takes the lock ahead of a caller that
+// already holds a ticket for it, and unlocking an unlocked Mutex is an
+// ordinary panic, where sync.Mutex raises a fatal error that cannot be
+// recovered. See Mutex.TryLock and Mutex.Unlock for details.
+//
+// Lock and LockContext do not allocate in steady state.
 //
 // # When to use
 //
@@ -25,43 +29,48 @@
 // re-take the lock ahead of sleeping waiters is a problem. Typical cases:
 // streaming fan-out where consumers must be served in turn, and
 // rate-limited queues where sync.Mutex's greedy-relock would starve some
-// callers. If your code doesn't care who acquires next, use sync.Mutex
-// instead.
+// callers.
+//
+// If your code doesn't care who acquires the lock next, prefer sync.Mutex.
+// For typical workloads, its "greedy-relock" behavior requires less
+// goroutine switching and yields better performance.
 //
 // # FIFO guarantee
 //
 // Lock and LockContext begin by taking a ticket from an atomic counter,
-// and the mutex is granted strictly in ticket order. A caller's place in
-// line is therefore fixed by a single atomic increment at the top of the
-// call, which never blocks and cannot be overtaken: once a goroutine holds
-// a ticket, no goroutine that takes a later ticket acquires the mutex
-// first, however the scheduler treats either of them afterwards.
+// and the mutex is granted strictly in ticket order. Taking a ticket is a
+// single atomic increment at the top of the call, which never blocks. Once
+// a goroutine holds a ticket, no goroutine that takes a later ticket
+// acquires the mutex first, however the scheduler treats either of them
+// afterwards.
+//
+// A caller's place is therefore decided by when it takes its ticket, not
+// by when it calls Lock. If two goroutines call Lock at almost the same
+// instant, the one that takes its ticket first goes first. A goroutine
+// that is preempted between entering Lock and taking its ticket has not
+// yet taken a place in line, so a goroutine that calls Lock later can take
+// a ticket first and acquire the mutex ahead of it.
 //
 // A ticket abandoned by LockContext (because its ctx is done) is skipped.
 //
-// Two goroutines that call Lock at almost the same instant are ordered by
-// which increments the counter first. A goroutine that is preempted after
-// entering Lock but before its increment has not yet taken a place in
-// line.
-//
-// Strict ordering has a cost that is inherent rather than incidental: an
-// unlocked mutex is reserved for the next ticket holder even if that
-// goroutine is not currently running, and everyone behind it waits.
+// Strict ordering has a cost: an unlocked mutex is reserved for the next
+// ticket holder even if that goroutine is not currently running, and
+// everyone behind it waits.
 //
 // # Misuse
 //
-// Misuse is not supported. The guarantees above are for callers that
-// pair every Unlock with a Lock. An Unlock with no matching Lock, on a
-// mutex that someone else holds or is about to be handed, releases
-// their hold, exactly as it would with a sync.Mutex: mutual exclusion
-// and ordering are lost for the callers involved, and one of them may
-// later find the mutex already unlocked and panic.
+// Misuse is not supported. The guarantees above are for callers that pair
+// every Unlock with a Lock. An Unlock with no matching Lock releases a
+// mutex that someone else holds or is about to be handed, exactly as it
+// would with a sync.Mutex. Mutual exclusion and ordering are lost for the
+// callers involved, and one of them may later find the mutex already
+// unlocked and panic.
 //
-// The package is written to contain that damage, so that other
-// callers are not left blocked, and so that the Mutex is unlocked,
-// consistent and usable again once every caller that acquired it has
-// unlocked it. This is tested, but it is a best-effort defense and
-// not part of the API contract.
+// The package is written to contain that damage, so that other callers
+// are not left blocked, and so that the Mutex is unlocked, consistent and
+// usable again once every caller that acquired it has unlocked it. This
+// is tested, but it is a best-effort defense and not part of the API
+// contract.
 //
 // # How it works
 //
@@ -69,23 +78,12 @@
 // serving (the ticket that owns the mutex), plus a sync.Mutex guarding a
 // ticket-sorted list of waiters. Lock takes a ticket; if it is already
 // being served, the caller owns the mutex without touching the inner
-// lock. Otherwise the caller queues a buffered(1) channel drawn from a
-// sync.Pool under its ticket and blocks on it. Unlock increments serving
-// and, if a later ticket has been issued, signals that ticket's waiter by
-// a non-blocking send. If the holder of that ticket has not queued yet,
-// it finds its ticket being served when it gets there.
+// lock. Otherwise the caller queues under its ticket and blocks. Unlock
+// increments serving and, if a later ticket has been issued, wakes that
+// ticket's waiter.
 //
-// LockContext adds a select arm on ctx.Done(). A canceled waiter leaves a
-// tombstone under its ticket, to be skipped when its turn comes; adjacent
-// tombstones merge, and tombstones for the most recently issued tickets
-// are removed by rolling the ticket counter back. Lock and LockContext are
-// allocation-free in steady state.
-//
-// # When to prefer sync.Mutex
-//
-// Unless you need the FIFO behavior, prefer sync.Mutex. For typical
-// workloads, its "greedy-relock" behavior requires less goroutine
-// switching and yields better performance.
+// LockContext also waits on ctx.Done(). A canceled waiter leaves a
+// tombstone under its ticket, to be skipped when its turn comes.
 package fifomu
 
 import (
@@ -96,8 +94,9 @@ import (
 
 var _ sync.Locker = (*Mutex)(nil)
 
-// Mutex is a mutual exclusion lock whose Lock method grants the lock
-// to callers in the order in which they called it. See the package
+// Mutex is a mutual exclusion lock that grants the lock in strict
+// first-come, first-served order: each caller takes a ticket as it
+// enters Lock, and tickets are served in sequence. See the package
 // documentation for the precise guarantee.
 //
 // A Mutex must not be copied after first use.
@@ -108,7 +107,9 @@ var _ sync.Locker = (*Mutex)(nil)
 // be used as a drop-in replacement. It implements an additional
 // method Mutex.LockContext, which provides context-aware locking.
 // Note that unlike sync.Mutex.TryLock, Mutex.TryLock never takes
-// the lock ahead of a caller that already holds a ticket for it.
+// the lock ahead of a caller that already holds a ticket for it,
+// and that unlocking an unlocked Mutex is an ordinary panic
+// rather than a fatal error.
 type Mutex struct {
 	_ noCopy
 
