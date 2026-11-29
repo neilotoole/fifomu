@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1795911050911,
+  "lastUpdate": 1795975042507,
   "repoUrl": "https://github.com/neilotoole/fifomu",
   "entries": {
     "fifomu benchmarks": [
@@ -3600,6 +3600,606 @@ window.BENCHMARK_DATA = {
             "value": 2,
             "unit": "allocs/op",
             "extra": "378681 times\n4 procs"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "neilotoole@apache.org",
+            "name": "Neil O'Toole",
+            "username": "neilotoole"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "3dd31b7524e87b6bc8a55be3f8f4dc8db49a4f3f",
+          "message": "Switch impl to ticket mechanism (#12)\n\nReplace the mutex implementation with a ticket lock. Lock and LockContext\ntake a ticket from an atomic counter as their first step, and the mutex is\ngranted strictly in ticket order.\n\nPreviously a caller's place was fixed only once it joined the waiter queue,\nso under contention a later caller could join ahead of it and acquire the\nmutex first.\n\nThe API is unchanged, but three behaviors differ:\n\n- TryLock returns false if an earlier caller is part-way through Lock or\n  LockContext, even if the mutex is momentarily free.\n- Lock and LockContext wait behind such a caller.\n- LockContext(nil) always panics.\n\nAlso:\n\n- Add a model checker for the locking code, plus ticket, scenario, branch\n  and misuse tests.\n- Add tools/overtake, which measures how often a waiter is overtaken.\n- Add a soak workflow, and run CI on Go 1.26 and stable.\n- Restructure the README and add a changelog.\n- Add LICENSE-go for the parts adapted from Go.",
+          "timestamp": "2026-11-29T10:56:27-07:00",
+          "tree_id": "3cd155018ac13ea5b6f99fc5cbfd695959cca22e",
+          "url": "https://github.com/neilotoole/fifomu/commit/3dd31b7524e87b6bc8a55be3f8f4dc8db49a4f3f"
+        },
+        "date": 1795975042225,
+        "tool": "go",
+        "benches": [
+          {
+            "name": "BenchmarkLockContext_FastPath",
+            "value": 5.814,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "208951915 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkLockContext_FastPath - ns/op",
+            "value": 5.814,
+            "unit": "ns/op",
+            "extra": "208951915 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkLockContext_FastPath - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "208951915 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkLockContext_FastPath - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "208951915 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkLockContext_Contended",
+            "value": 238.4,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "5018275 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkLockContext_Contended - ns/op",
+            "value": 238.4,
+            "unit": "ns/op",
+            "extra": "5018275 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkLockContext_Contended - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "5018275 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkLockContext_Contended - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "5018275 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkLockContext_Cancel",
+            "value": 120.3,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "9989991 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkLockContext_Cancel - ns/op",
+            "value": 120.3,
+            "unit": "ns/op",
+            "extra": "9989991 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkLockContext_Cancel - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "9989991 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkLockContext_Cancel - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "9989991 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutexUncontended/stdlib",
+            "value": 6.2,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "195733430 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutexUncontended/stdlib - ns/op",
+            "value": 6.2,
+            "unit": "ns/op",
+            "extra": "195733430 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutexUncontended/stdlib - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "195733430 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutexUncontended/stdlib - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "195733430 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutexUncontended/fifomu",
+            "value": 5.824,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "206004357 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutexUncontended/fifomu - ns/op",
+            "value": 5.824,
+            "unit": "ns/op",
+            "extra": "206004357 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutexUncontended/fifomu - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "206004357 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutexUncontended/fifomu - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "206004357 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutexUncontended/semaphoreMu",
+            "value": 12.46,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "95916613 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutexUncontended/semaphoreMu - ns/op",
+            "value": 12.46,
+            "unit": "ns/op",
+            "extra": "95916613 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutexUncontended/semaphoreMu - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "95916613 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutexUncontended/semaphoreMu - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "95916613 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutex/stdlib",
+            "value": 57.92,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "19878428 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutex/stdlib - ns/op",
+            "value": 57.92,
+            "unit": "ns/op",
+            "extra": "19878428 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutex/stdlib - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "19878428 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutex/stdlib - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "19878428 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutex/fifomu",
+            "value": 210.4,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "5664844 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutex/fifomu - ns/op",
+            "value": 210.4,
+            "unit": "ns/op",
+            "extra": "5664844 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutex/fifomu - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "5664844 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutex/fifomu - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "5664844 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutex/semaphoreMu",
+            "value": 297.6,
+            "unit": "ns/op\t     175 B/op\t       2 allocs/op",
+            "extra": "4033749 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutex/semaphoreMu - ns/op",
+            "value": 297.6,
+            "unit": "ns/op",
+            "extra": "4033749 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutex/semaphoreMu - B/op",
+            "value": 175,
+            "unit": "B/op",
+            "extra": "4033749 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutex/semaphoreMu - allocs/op",
+            "value": 2,
+            "unit": "allocs/op",
+            "extra": "4033749 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutexSlack/stdlib",
+            "value": 115.2,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "10309371 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutexSlack/stdlib - ns/op",
+            "value": 115.2,
+            "unit": "ns/op",
+            "extra": "10309371 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutexSlack/stdlib - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "10309371 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutexSlack/stdlib - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "10309371 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutexSlack/fifomu",
+            "value": 214.7,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "5603496 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutexSlack/fifomu - ns/op",
+            "value": 214.7,
+            "unit": "ns/op",
+            "extra": "5603496 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutexSlack/fifomu - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "5603496 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutexSlack/fifomu - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "5603496 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutexSlack/semaphoreMu",
+            "value": 300.9,
+            "unit": "ns/op\t     175 B/op\t       3 allocs/op",
+            "extra": "3987859 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutexSlack/semaphoreMu - ns/op",
+            "value": 300.9,
+            "unit": "ns/op",
+            "extra": "3987859 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutexSlack/semaphoreMu - B/op",
+            "value": 175,
+            "unit": "B/op",
+            "extra": "3987859 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutexSlack/semaphoreMu - allocs/op",
+            "value": 3,
+            "unit": "allocs/op",
+            "extra": "3987859 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutexWork/stdlib",
+            "value": 67.21,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "17857717 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutexWork/stdlib - ns/op",
+            "value": 67.21,
+            "unit": "ns/op",
+            "extra": "17857717 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutexWork/stdlib - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "17857717 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutexWork/stdlib - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "17857717 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutexWork/fifomu",
+            "value": 233.4,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "5144743 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutexWork/fifomu - ns/op",
+            "value": 233.4,
+            "unit": "ns/op",
+            "extra": "5144743 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutexWork/fifomu - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "5144743 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutexWork/fifomu - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "5144743 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutexWork/semaphoreMu",
+            "value": 333.3,
+            "unit": "ns/op\t     175 B/op\t       2 allocs/op",
+            "extra": "3589729 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutexWork/semaphoreMu - ns/op",
+            "value": 333.3,
+            "unit": "ns/op",
+            "extra": "3589729 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutexWork/semaphoreMu - B/op",
+            "value": 175,
+            "unit": "B/op",
+            "extra": "3589729 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutexWork/semaphoreMu - allocs/op",
+            "value": 2,
+            "unit": "allocs/op",
+            "extra": "3589729 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutexWorkSlack/stdlib",
+            "value": 128.3,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "9542424 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutexWorkSlack/stdlib - ns/op",
+            "value": 128.3,
+            "unit": "ns/op",
+            "extra": "9542424 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutexWorkSlack/stdlib - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "9542424 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutexWorkSlack/stdlib - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "9542424 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutexWorkSlack/fifomu",
+            "value": 237,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "5052393 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutexWorkSlack/fifomu - ns/op",
+            "value": 237,
+            "unit": "ns/op",
+            "extra": "5052393 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutexWorkSlack/fifomu - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "5052393 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutexWorkSlack/fifomu - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "5052393 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutexWorkSlack/semaphoreMu",
+            "value": 330.5,
+            "unit": "ns/op\t     175 B/op\t       2 allocs/op",
+            "extra": "3614288 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutexWorkSlack/semaphoreMu - ns/op",
+            "value": 330.5,
+            "unit": "ns/op",
+            "extra": "3614288 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutexWorkSlack/semaphoreMu - B/op",
+            "value": 175,
+            "unit": "B/op",
+            "extra": "3614288 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutexWorkSlack/semaphoreMu - allocs/op",
+            "value": 2,
+            "unit": "allocs/op",
+            "extra": "3614288 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutexNoSpin/stdlib",
+            "value": 311,
+            "unit": "ns/op\t      12 B/op\t       0 allocs/op",
+            "extra": "3899422 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutexNoSpin/stdlib - ns/op",
+            "value": 311,
+            "unit": "ns/op",
+            "extra": "3899422 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutexNoSpin/stdlib - B/op",
+            "value": 12,
+            "unit": "B/op",
+            "extra": "3899422 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutexNoSpin/stdlib - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "3899422 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutexNoSpin/fifomu",
+            "value": 956.9,
+            "unit": "ns/op\t      12 B/op\t       0 allocs/op",
+            "extra": "1245895 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutexNoSpin/fifomu - ns/op",
+            "value": 956.9,
+            "unit": "ns/op",
+            "extra": "1245895 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutexNoSpin/fifomu - B/op",
+            "value": 12,
+            "unit": "B/op",
+            "extra": "1245895 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutexNoSpin/fifomu - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "1245895 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutexNoSpin/semaphoreMu",
+            "value": 1037,
+            "unit": "ns/op\t      55 B/op\t       1 allocs/op",
+            "extra": "1000000 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutexNoSpin/semaphoreMu - ns/op",
+            "value": 1037,
+            "unit": "ns/op",
+            "extra": "1000000 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutexNoSpin/semaphoreMu - B/op",
+            "value": 55,
+            "unit": "B/op",
+            "extra": "1000000 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutexNoSpin/semaphoreMu - allocs/op",
+            "value": 1,
+            "unit": "allocs/op",
+            "extra": "1000000 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutexSpin/stdlib",
+            "value": 1077,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "1000000 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutexSpin/stdlib - ns/op",
+            "value": 1077,
+            "unit": "ns/op",
+            "extra": "1000000 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutexSpin/stdlib - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "1000000 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutexSpin/stdlib - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "1000000 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutexSpin/fifomu",
+            "value": 2551,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "464103 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutexSpin/fifomu - ns/op",
+            "value": 2551,
+            "unit": "ns/op",
+            "extra": "464103 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutexSpin/fifomu - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "464103 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutexSpin/fifomu - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "464103 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutexSpin/semaphoreMu",
+            "value": 3077,
+            "unit": "ns/op\t     175 B/op\t       2 allocs/op",
+            "extra": "389575 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutexSpin/semaphoreMu - ns/op",
+            "value": 3077,
+            "unit": "ns/op",
+            "extra": "389575 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutexSpin/semaphoreMu - B/op",
+            "value": 175,
+            "unit": "B/op",
+            "extra": "389575 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMutexSpin/semaphoreMu - allocs/op",
+            "value": 2,
+            "unit": "allocs/op",
+            "extra": "389575 times\n4 procs"
           }
         ]
       }
