@@ -37,25 +37,21 @@
 //
 // # FIFO guarantee
 //
-// Lock and LockContext begin by taking a ticket from an atomic counter,
-// and the mutex is granted strictly in ticket order. Taking a ticket is a
-// single atomic increment at the top of the call, which never blocks. Once
-// a goroutine holds a ticket, no goroutine that takes a later ticket
-// acquires the mutex first, however the scheduler treats either of them
-// afterwards.
+// The first thing Lock and LockContext do is take a ticket from an atomic
+// counter. The mutex is then granted strictly in ticket order: no
+// goroutine with a later ticket acquires it first, however the scheduler
+// treats either of them.
 //
-// A caller's place is therefore decided by when it takes its ticket, not
-// by when it calls Lock. Taking the ticket is the first thing Lock does,
-// so the two are normally a few instructions apart and the distinction
-// rarely matters. It matters only if a goroutine is preempted in that gap:
-// it has not yet taken a place in line, so a goroutine that calls Lock
-// later can take a ticket first and acquire the mutex ahead of it.
+// If a goroutine is preempted in the few instructions between calling
+// Lock and taking its ticket, a goroutine that calls Lock later can take a
+// ticket first, and so acquire the mutex first. In other words, it is
+// ticket order that is strictly FIFO, not call order.
 //
 // A ticket abandoned by LockContext (because its ctx is done) is skipped.
 //
 // Strict ordering has a cost: an unlocked mutex is reserved for the next
-// ticket holder even if that goroutine is not currently running, and
-// everyone behind it waits.
+// ticket holder, even if that goroutine isn't running, and everyone behind
+// it waits.
 //
 // # Misuse
 //

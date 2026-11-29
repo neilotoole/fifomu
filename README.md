@@ -106,22 +106,15 @@ The full API is documented on
 
 ### FIFO guarantee
 
-`Lock` and `LockContext` begin by taking a ticket from an atomic counter,
-and the mutex is granted strictly in ticket order. A caller's place in line
-is fixed by that single atomic increment, which never blocks: once a
-goroutine holds a ticket, no goroutine that takes a later ticket acquires
-the mutex first, however the scheduler treats either of them afterwards.
+The first thing `Lock` and `LockContext` do is take a ticket from an atomic
+counter. The mutex is then granted strictly in ticket order: no goroutine
+with a later ticket acquires it first, however the scheduler treats either
+of them.
 
-A caller's place is decided by when it takes its ticket, not by when it
-calls `Lock`. Taking the ticket is the first thing `Lock` does, so the two
-are normally a few instructions apart and the distinction rarely matters.
-It matters only if a goroutine is preempted in that gap: it has not yet
-taken a place in line, so a goroutine that calls `Lock` later can take a
-ticket first and acquire the mutex ahead of it.
-
-Strict ordering has a cost: an unlocked mutex is reserved for the next
-ticket holder even if that goroutine is not currently running, and
-everyone behind it waits.
+If a goroutine is preempted in the few instructions between calling `Lock`
+and taking its ticket, a goroutine that calls `Lock` later can take a
+ticket first, and so acquire the mutex first. In other words, it is ticket
+order that is strictly FIFO, not call order.
 
 ### Differences from `sync.Mutex`
 
@@ -150,16 +143,6 @@ In both cases, callers that require ctx-strict behavior should re-check
 
 `LockContext` panics if `ctx` is nil.
 
-### Misuse
-
-Misuse is not supported. These guarantees are for callers that pair every
-`Unlock` with a `Lock`. As with `sync.Mutex`, an `Unlock` with no matching
-`Lock` releases a mutex that someone else holds, so mutual exclusion and
-ordering are lost for the callers involved. `fifomu` is written to contain
-the damage, so that other callers are not left blocked and the mutex
-recovers once its holders have unlocked it. That is tested, but it is a
-best-effort defense, not part of the API contract.
-
 
 ## Performance
 
@@ -174,6 +157,11 @@ runs, with its variation, as reported by
   a FIFO mutex can't spin.
 - **`LockContext`:** roughly 10% slower than `Lock` when contended.
 - **Allocations:** none, for `Lock` or `LockContext`.
+
+The contended cost is inherent to strict ordering. When the lock is
+released it goes to the next ticket holder, even if that goroutine isn't
+running yet; until it runs, the lock sits idle and everyone behind it
+waits. `sync.Mutex` would let a running goroutine take it instead.
 
 | Benchmark | `sync.Mutex` | `fifomu` | Ratio |
 |---|---|---|---|
