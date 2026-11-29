@@ -47,6 +47,11 @@ jobs:
           # keep it in step with the version used locally.
           version: v2.15.0
 
+      # tools/overtake is a separate module, so nothing above builds it.
+      - name: Build tools
+        working-directory: tools/overtake
+        run: go build ./... && go vet ./...
+
   build-test:
     strategy:
       matrix:
