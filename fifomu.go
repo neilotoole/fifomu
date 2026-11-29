@@ -12,9 +12,9 @@
 // mode" once a waiter has been starved for 1ms, but that is too late for
 // some use cases.
 //
-// fifomu.Mutex has the same methods as sync.Mutex, implements sync.Locker,
-// and adds a context-aware Mutex.LockContext method. It differs from
-// sync.Mutex in two ways, described on Mutex.TryLock and Mutex.Unlock.
+// [Mutex] has the same methods as [sync.Mutex], implements [sync.Locker],
+// and adds a context-aware [Mutex.LockContext] method. It differs from
+// sync.Mutex in two ways, described on [Mutex.TryLock] and [Mutex.Unlock].
 //
 // # When to use
 //
@@ -42,8 +42,11 @@
 //
 // # Performance
 //
-// An uncontended Lock costs about the same as sync.Mutex, and Lock and
-// LockContext do not allocate in steady state.
+// An uncontended Lock costs about the same as sync.Mutex and never
+// allocates. A caller that has to wait uses a channel and a list entry
+// drawn from a sync.Pool, so waiting does not normally allocate either:
+// only when the pool is empty, as it is at first and may be again after
+// a garbage collection.
 //
 // Under contention fifomu is slower than sync.Mutex, and that cost is
 // inherent to strict ordering. When the lock is released it goes to the
@@ -75,19 +78,29 @@ import (
 
 var _ sync.Locker = (*Mutex)(nil)
 
-// Mutex is a mutual exclusion lock that grants the lock in strict
+// A Mutex is a mutual exclusion lock that grants the lock in strict
 // first-come, first-served order: each caller takes a ticket as it
 // enters Lock, and tickets are served in sequence. See the package
 // documentation for the precise guarantee.
+// The zero value for a Mutex is an unlocked mutex.
 //
 // A Mutex must not be copied after first use.
 //
-// The zero value for a Mutex is an unlocked mutex.
+// Mutex has the same methods as [sync.Mutex], and adds
+// [Mutex.LockContext] for context-aware locking. It differs from
+// sync.Mutex in two ways, described on [Mutex.TryLock] and
+// [Mutex.Unlock].
 //
-// Mutex has the same methods as sync.Mutex, and adds
-// Mutex.LockContext for context-aware locking. It differs from
-// sync.Mutex in two ways, described on Mutex.TryLock and
-// Mutex.Unlock.
+// In the terminology of [the Go memory model], a Mutex gives the same
+// guarantee as sync.Mutex. Number the acquisitions of m (each return
+// of [Mutex.Lock], and each successful [Mutex.LockContext] or
+// [Mutex.TryLock]) in the order in which m is granted, which is ticket
+// order and not necessarily the order of the calls. Then the n'th call
+// to [Mutex.Unlock] “synchronizes before” the m'th acquisition for any
+// n < m. A failed call to LockContext or TryLock does not establish
+// any “synchronizes before” relation at all.
+//
+// [the Go memory model]: https://go.dev/ref/mem
 type Mutex struct {
 	_ noCopy
 
@@ -179,7 +192,6 @@ func (*noCopy) Lock()   {}
 func (*noCopy) Unlock() {}
 
 // Lock locks m.
-//
 // If the lock is already in use, the calling goroutine
 // blocks until the mutex is available.
 //
@@ -209,28 +221,24 @@ func (m *Mutex) lockSlow(t uint64) {
 	waiterPool.Put(w)
 }
 
-// LockContext locks m.
+// LockContext locks m, blocking until the mutex is available or ctx
+// is done. It returns nil if the caller now holds the mutex. If it
+// gave up because ctx is done, it returns [context.Cause](ctx), and the
+// caller does not hold the mutex.
 //
-// If the lock is already in use, the calling goroutine
-// blocks until the mutex is available or ctx is done.
+// LockContext takes its place in line as [Mutex.Lock] does. If it gives up,
+// its ticket is skipped, so the callers behind it are not held up.
 //
-// LockContext takes its place in line as Lock does. If ctx ends
-// while it waits, it gives up its ticket and returns
-// context.Cause(ctx), and the caller does not hold the mutex. The
-// ticket is then skipped, so the callers behind it are not held
-// up.
+// A nil return means only that the caller holds the mutex: LockContext
+// can return nil although ctx is done, in two cases. It does not check
+// ctx when the lock is available with no callers waiting for it. And
+// giving up is not instantaneous: if the mutex is handed to the caller
+// after ctx ends but before it has given up its ticket, it keeps the
+// mutex, however long ago ctx ended. Callers that need strict behavior
+// should check ctx.Err() after acquiring.
 //
 // LockContext panics if ctx is nil, whether or not the lock is
 // available.
-//
-// LockContext can return nil although ctx is done, in two cases.
-// It does not check ctx when the lock is available with no
-// callers waiting for it. And giving up is not instantaneous: if
-// the mutex is handed to the caller after ctx ends but before it
-// has given up its ticket, it keeps the mutex, however long ago
-// ctx ended. A nil return therefore means only that the caller
-// holds the mutex. Callers that need strict behavior should check
-// ctx.Err() after acquiring.
 func (m *Mutex) LockContext(ctx context.Context) error {
 	if ctx == nil {
 		// Fail before taking a ticket. A ticket whose holder panics
@@ -335,15 +343,19 @@ func (m *Mutex) abandon(e *element) {
 
 // TryLock tries to lock m and reports whether it succeeded.
 //
-// TryLock never jumps the queue. sync.Mutex.TryLock takes the lock
-// and reports true whenever the mutex happens to be free at that
-// instant, even if other goroutines are waiting for it. This TryLock
-// reports false if any goroutine holds m or holds a ticket for it;
-// taking the lock would violate FIFO ordering.
+// Unlike [sync.Mutex.TryLock], TryLock never jumps the queue.
+// sync.Mutex.TryLock takes the lock whenever the mutex happens to be
+// free at that instant, even if other goroutines are waiting for it.
+// TryLock reports false if any goroutine holds m or holds a ticket
+// for it; taking the lock would violate FIFO ordering.
 //
-// A goroutine that has entered Lock but not yet taken its ticket has
-// no place in line, and does not stop TryLock from succeeding; see
-// the package documentation, under FIFO guarantee.
+// A goroutine that has entered [Mutex.Lock] but not yet taken its
+// ticket has no place in line, and does not stop TryLock from
+// succeeding; see the package documentation, under FIFO guarantee.
+//
+// Note that while correct uses of TryLock do exist, they are rare,
+// and use of TryLock is often a sign of a deeper problem
+// in a particular use of mutexes.
 func (m *Mutex) TryLock() bool {
 	// If next still equals the serving value just read, no ticket is
 	// outstanding, and the CAS issues us the one being served. serving
@@ -361,7 +373,7 @@ func (m *Mutex) TryLock() bool {
 //
 // Unlocking an unlocked Mutex is a panic, not a fatal error. A
 // package outside the standard library cannot raise the
-// unrecoverable fatal error that sync.Mutex.Unlock does, so Unlock
+// unrecoverable fatal error that [sync.Mutex.Unlock] does, so Unlock
 // panics with the same message instead. The panic can be recovered,
 // and it leaves the Mutex unlocked and usable, but treat it as
 // sync.Mutex does: as a bug.

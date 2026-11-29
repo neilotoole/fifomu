@@ -160,7 +160,9 @@ runs, with its variation, as reported by
 - **`MutexSpin`:** about 10× slower. This workload rewards spinning, and
   a FIFO mutex can't spin.
 - **`LockContext`:** roughly 10% slower than `Lock` when contended.
-- **Allocations:** none, for `Lock` or `LockContext`.
+- **Allocations:** none per operation in these benchmarks. An uncontended
+  call never allocates, and a caller that has to wait reuses pooled
+  objects.
 
 The contended cost is inherent to strict ordering. When the lock is
 released it goes to the next ticket holder, even if that goroutine isn't
@@ -209,9 +211,10 @@ list of waiters.
 - **`TryLock`** succeeds only if the mutex is unlocked and no ticket is
   outstanding.
 
-An uncontended `Lock` is two atomic operations, and `Lock` and `LockContext`
-do not allocate in steady state. The source comments in
-[`fifomu.go`](fifomu.go) cover the design in detail.
+An uncontended `Lock` is two atomic operations and never allocates. A
+caller that has to wait uses a channel and a list entry drawn from a
+`sync.Pool`, so waiting does not normally allocate either. The source
+comments in [`fifomu.go`](fifomu.go) cover the design in detail.
 
 
 ## Testing and correctness
