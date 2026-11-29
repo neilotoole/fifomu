@@ -253,7 +253,7 @@ for a set time across architectures and `GOMAXPROCS` values.
 
 ## Changelog
 
-### v0.3.0 (unreleased)
+### v0.3.0 (2026-11-29)
 
 `Mutex` is now a ticket lock: a caller's place in line is fixed by a single
 atomic step at the top of `Lock`, and the lock is granted strictly in that
