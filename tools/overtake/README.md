@@ -53,9 +53,14 @@ The matrix covers:
 
 - **Use the share of trials with any overtake, and the percentiles.** The
   mean and the maximum are dominated by rare trials in which the waiter was
-  descheduled between its marker and `Lock`. On one core such a trial costs
-  a whole scheduler time slice, and can show millions of overtakes on any
+  descheduled between its marker and `Lock`, and they occur on every
   implementation.
+- **A huge count is not a huge harm.** On one core, a waiter descheduled at
+  that point waits one scheduler time slice, about 10 ms, as any preempted
+  goroutine on one core does. The worker here relocks in a tight loop, so it
+  fits up to millions of acquisitions into that time. The count reflects the
+  worker's loop; the waiter's delay is the scheduler's, and from the lock's
+  point of view the waiter had not asked yet.
 - **Zero observed is not zero probability.**
 - **The rates depend on the harness.** How many instructions sit between the
   marker and the lock changes how often the pre-ticket interval is hit. The
