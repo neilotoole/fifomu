@@ -133,20 +133,15 @@ order that is strictly FIFO, not call order.
 
 ### `LockContext` and cancellation
 
-A ticket abandoned by `LockContext`, because its `ctx` is done, is skipped
-when its turn comes. `LockContext` can also succeed although `ctx` is done:
+`LockContext` waits its turn like `Lock`, but gives up if `ctx` ends first:
+it returns `context.Cause(ctx)` without the lock, and its ticket is skipped,
+so the callers behind it are not held up.
 
-- If `ctx` is already done when `LockContext` is called and the lock is
-  available with no callers waiting, `LockContext` may still succeed without
-  blocking.
-- If the mutex becomes available concurrently with `ctx` cancellation,
-  `LockContext` may acquire the mutex and return `nil` even though `ctx`
-  is done.
-
-In both cases, callers that require ctx-strict behavior should re-check
-`ctx.Err()` after acquiring.
-
-`LockContext` panics if `ctx` is nil.
+- **It can return `nil` although `ctx` is done.** `LockContext` does not
+  check `ctx` when the mutex is free, and if the mutex is handed to it just
+  as `ctx` is canceled, it keeps the mutex. If that matters, check
+  `ctx.Err()` after acquiring.
+- **It panics if `ctx` is nil,** whether or not the mutex is free.
 
 
 ## Performance
