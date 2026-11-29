@@ -215,18 +215,22 @@ func (m *Mutex) lockSlow(t uint64) {
 // blocks until the mutex is available or ctx is done.
 //
 // LockContext takes its place in line as Lock does. If ctx ends
-// before its turn comes, it returns context.Cause(ctx) and the
-// caller does not hold the mutex. Its ticket is then skipped, so
-// the callers behind it are not held up.
+// while it waits, it gives up its ticket and returns
+// context.Cause(ctx), and the caller does not hold the mutex. The
+// ticket is then skipped, so the callers behind it are not held
+// up.
 //
 // LockContext panics if ctx is nil, whether or not the lock is
 // available.
 //
-// LockContext can return nil although ctx is done. It does not
-// check ctx when the lock is available with no callers waiting
-// for it, and if the mutex is handed to it just as ctx is
-// canceled, it keeps the mutex. Callers that need strict
-// behavior should check ctx.Err() after acquiring.
+// LockContext can return nil although ctx is done, in two cases.
+// It does not check ctx when the lock is available with no
+// callers waiting for it. And giving up is not instantaneous: if
+// the mutex is handed to the caller after ctx ends but before it
+// has given up its ticket, it keeps the mutex, however long ago
+// ctx ended. A nil return therefore means only that the caller
+// holds the mutex. Callers that need strict behavior should check
+// ctx.Err() after acquiring.
 func (m *Mutex) LockContext(ctx context.Context) error {
 	if ctx == nil {
 		// Fail before taking a ticket. A ticket whose holder panics

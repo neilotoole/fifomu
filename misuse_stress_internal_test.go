@@ -2,12 +2,28 @@ package fifomu
 
 import (
 	"context"
+	"fmt"
 	"math/rand/v2"
 	"runtime"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
 )
+
+// describeStuck reports the state of a Mutex that a caller is stuck on.
+// Whatever went wrong may have left m.mu held, so it must not block on
+// it: the counters are atomic, and the list is only inspected if m.mu
+// happens to be free.
+func describeStuck(m *Mutex) string {
+	list := "unknown (m.mu is held)"
+	if m.mu.TryLock() {
+		list = strconv.Itoa(m.waiters.len)
+		m.mu.Unlock()
+	}
+	return fmt.Sprintf("next=%d serving=%d list elements=%s",
+		m.next.Load(), m.serving.Load(), list)
+}
 
 // unlockRecovering calls m.Unlock and swallows the "unlock of unlocked
 // mutex" panic. Once a stray Unlock is in play, which caller finds the
@@ -93,11 +109,7 @@ func TestMisuse_StressNoWaiterStranded(t *testing.T) {
 		select {
 		case <-done:
 		case <-time.After(20 * time.Second):
-			m.mu.Lock()
-			next, serving, listLen := m.next.Load(), m.serving.Load(), m.waiters.len
-			m.mu.Unlock()
-			t.Fatalf("round %d: a caller was left blocked; next=%d serving=%d list elements=%d",
-				round, next, serving, listLen)
+			t.Fatalf("round %d: a caller was left blocked; %s", round, describeStuck(&m))
 		}
 
 		// At rest: unlocked, consistent, nothing left in the list.

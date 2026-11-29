@@ -939,6 +939,11 @@ func parseModelBounds(t *testing.T, spec string) [][2]int {
 		if _, err := fmt.Sscanf(part, "%dx%d", &b[0], &b[1]); err != nil {
 			t.Fatalf("bad model bound %q: %v", part, err)
 		}
+		// A bound of zero would explore nothing and pass, and a
+		// negative operation count would never stop generating.
+		if b[0] < 1 || b[1] < 1 {
+			t.Fatalf("bad model bound %q: threads and operations must both be at least 1", part)
+		}
 		bounds = append(bounds, b)
 	}
 	return bounds

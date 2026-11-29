@@ -80,8 +80,10 @@ func main() {
 ```
 
 [`Mutex.LockContext`](https://pkg.go.dev/github.com/neilotoole/fifomu#Mutex.LockContext)
-blocks until the mutex is available or `ctx` is done, in which case it
-returns [`context.Cause(ctx)`](https://pkg.go.dev/context#Cause).
+blocks until the mutex is available or `ctx` is done. If it gives up, it
+returns [`context.Cause(ctx)`](https://pkg.go.dev/context#Cause); it can
+also succeed although `ctx` is done, as described under
+[`LockContext` and cancellation](#lockcontext-and-cancellation).
 
 ```go
 func foo(ctx context.Context) error {
@@ -133,14 +135,16 @@ order that is strictly FIFO, not call order.
 
 ### `LockContext` and cancellation
 
-`LockContext` waits its turn like `Lock`, but gives up if `ctx` ends first:
-it returns `context.Cause(ctx)` without the lock, and its ticket is skipped,
-so the callers behind it are not held up.
+`LockContext` waits its turn like `Lock`. If `ctx` ends while it waits, it
+gives up its ticket and returns `context.Cause(ctx)` without the lock. The
+ticket is then skipped, so the callers behind it are not held up.
 
 - **It can return `nil` although `ctx` is done.** `LockContext` does not
-  check `ctx` when the mutex is free, and if the mutex is handed to it just
-  as `ctx` is canceled, it keeps the mutex. If that matters, check
-  `ctx.Err()` after acquiring.
+  check `ctx` when the mutex is free. And giving up is not instantaneous:
+  if the mutex is handed to the caller after `ctx` ends but before it has
+  given up its ticket, it keeps the mutex, however long ago `ctx` ended. A
+  `nil` return means only that the caller holds the mutex; if more than
+  that matters, check `ctx.Err()` after acquiring.
 - **It panics if `ctx` is nil,** whether or not the mutex is free.
 
 
