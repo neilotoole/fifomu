@@ -13,10 +13,10 @@ takes a ticket as it enters [`Lock`](https://pkg.go.dev/github.com/neilotoole/fi
 and tickets are served in sequence.
 
 This is in contrast to [`sync.Mutex`](https://pkg.go.dev/sync#Mutex), where
-a single goroutine can repeatedly unlock and relock the mutex without
-handing off to the goroutines waiting for it. `sync.Mutex` does switch to a
-FIFO "starvation mode" once a waiter has been starved for 1ms, but that is
-too late for some use cases.
+a single greedy goroutine can repeatedly unlock and relock the mutex without
+handing off to the other goroutines waiting for it. `sync.Mutex` does switch
+to a FIFO "starvation mode" once a waiting goroutine has been starved for
+1ms, but that is too late for some use cases. Hence this package.
 
 `fifomu.Mutex` has the same methods as `sync.Mutex`, implements
 [`sync.Locker`](https://pkg.go.dev/sync#Locker), and adds a context-aware
@@ -114,8 +114,8 @@ of them.
 
 If a goroutine is preempted in the few instructions between calling `Lock`
 and taking its ticket, a goroutine that calls `Lock` later can take a
-ticket first, and so acquire the mutex first. In other words, it is ticket
-order that is strictly FIFO, not call order.
+ticket first, and so acquire the mutex first. In other words: *it is ticket
+order that is strictly FIFO, not call order.*
 
 ### Differences from `sync.Mutex`
 

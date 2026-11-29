@@ -6,11 +6,11 @@
 // first-come, first-served order: each caller takes a ticket as it enters
 // Lock, and tickets are served in sequence.
 //
-// This is in contrast to sync.Mutex, where a single goroutine can
-// repeatedly unlock and relock the mutex without handing off to the
+// This is in contrast to sync.Mutex, where a single greedy goroutine can
+// repeatedly unlock and relock the mutex without handing off to the other
 // goroutines waiting for it. sync.Mutex does switch to a FIFO "starvation
-// mode" once a waiter has been starved for 1ms, but that is too late for
-// some use cases.
+// mode" once a waiting goroutine has been starved for 1ms, but that is too
+// late for some use cases.
 //
 // [Mutex] has the same methods as [sync.Mutex], implements [sync.Locker],
 // and adds a context-aware [Mutex.LockContext] method. It differs from
