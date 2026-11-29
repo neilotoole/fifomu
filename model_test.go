@@ -8,27 +8,215 @@ import (
 	"testing"
 )
 
-// This file is a model checker for the locking protocol.
+// This file is a model checker for fifomu.Mutex. It tests the mutex's
+// algorithm, not by running goroutines, but by simulating a few of them
+// and trying every order in which their steps could be interleaved.
 //
-// Tests that run real goroutines can only sample the interleavings the
-// scheduler happens to produce. Here the protocol is restated as a
-// state machine, one atomic step at a time, and every interleaving of
-// a few threads is explored exhaustively, checking the properties the
-// package promises after every step.
+// The model is written by hand. It is not generated from fifomu.go,
+// and no tool keeps the two in step: it does not call the real code,
+// so it goes on passing however the real code changes. It must be
+// updated by hand whenever the locking code changes; see "If you
+// change the locking code" below for exactly when, and how.
 //
-// What this does and does not show: it checks the protocol, not the
-// Go code. The steps below are a transcription of fifomu.go, kept
-// deliberately literal, and each names the code it stands for; a
-// change to the locking code must be mirrored here. It also treats
-// every atomic operation as sequentially consistent, which is what
-// sync/atomic guarantees.
+// # Why it exists
+//
+// Lock, TryLock and Unlock decide who owns the mutex by reading and
+// writing two atomic counters (next and serving) without holding any
+// lock. Two goroutines can therefore be part-way through those
+// functions at once, and the mutex is only correct if every possible
+// ordering of their individual reads, writes and compare-and-swaps is
+// safe. That exact sequence of operations on shared state, as written
+// in fifomu.go, is what this file calls the protocol.
+//
+// The other tests cannot establish that. Tests that run real
+// goroutines only sample the orderings the scheduler happens to
+// produce, and a bug that needs a goroutine to pause between two
+// particular instructions may show up once in a billion runs. The race
+// detector does not help either: it looks for unsynchronized memory
+// access, and a logic error in how atomic operations are combined is
+// not one.
+//
+// # What it has already paid for
+//
+// This is a lot of test for a small library, so it is fair to ask
+// whether it earns its keep. Two things from the work that introduced
+// the ticket lock say that it does.
+//
+// It found a bug that everything else had missed. An early version of
+// the lock could be left broken by a stray Unlock, and a fix for that
+// was written and passed every test. When this model was then extended
+// to cover stray Unlocks, it failed at once, on three threads running
+// one operation each (two LockContext calls and a stray Unlock):
+//
+//	C | C | X: not unlocked at rest: next=1 serving=2
+//
+// A stray Unlock could finish before a canceled LockContext rolled
+// its ticket back, leaving next behind serving, so that the next
+// caller would be issued a ticket that had already been passed. No
+// stress test had hit that ordering, and reading the code had not
+// found it. The model produced it in under a second, together with
+// the exact programs that cause it. The repair step in handoff, and
+// the rule that a caller who gives up runs handoff itself, are the
+// fix; bugNoRepair and bugAbandonNoHandoff are that bug, kept as
+// seeded bugs so that it cannot come back unnoticed.
+//
+// It also shows what the model cannot do. The original stray-Unlock
+// bug was found by review, not by this file, because at that point
+// the model only ran programs that used the mutex correctly. A model
+// checker finds nothing in the cases it is not asked to explore. The
+// lesson taken was to widen what it explores, not to trust it less.
+//
+// More generally, the model is what makes it safe to change the
+// lock-free paths at all. A change to them is checked against every
+// interleaving of the small cases within seconds, where a stress test
+// can only run for a while and report that nothing happened.
+//
+// # How it works
+//
+// The protocol is restated here as a state machine.
+//
+//   - A thread stands in for a goroutine. It is a record in the model,
+//     not a real goroutine; nothing here runs concurrently.
+//   - A program is what a thread does: a short string of operations,
+//     such as "LC" for a Lock followed by a LockContext. Each is
+//     followed by an Unlock if it acquired. See modelThread.prog.
+//   - A step is one indivisible piece of an operation. Each of the pc
+//     constants below is a point between two steps, and names the code
+//     in fifomu.go that the next step stands for.
+//   - A state is everything that determines what can happen next: the
+//     two counters, the waiter list, who holds the inner mutex, and
+//     where each thread is in its program.
+//
+// From the initial state, explore takes every step that any thread
+// could take next, then does the same from each state that results,
+// and so on until there are no new states. That visits every
+// interleaving of the threads' steps, not a sample of them.
 //
 // A step contains at most one access to shared lock-free state (next,
-// serving, or the inner mutex itself). Work on the waiter list is
-// folded into a neighboring step taken under the inner mutex, since
-// nothing else can observe the list in between. Signaling a waiter is
-// not folded into the release of the inner mutex that follows it: the
-// waiter can run as soon as it is signaled.
+// serving, or the inner mutex itself), so no interleaving that the
+// real code allows is skipped. Work on the waiter list is folded into
+// a neighboring step taken under the inner mutex, since nothing else
+// can observe the list in between. Signaling a waiter is not folded
+// into the release of the inner mutex that follows it: the waiter can
+// run as soon as it is signaled.
+//
+// # What is checked
+//
+// In every state (see check): at most one thread holds the mutex; the
+// holder's ticket is the one being served, which is strict ticket
+// order; the invariants documented in fifomu.go hold; and no waiter
+// whose turn has come is left with nobody on the way to wake it. In
+// every state where nothing can move (see checkFinal): every thread
+// has finished, and the mutex is unlocked with an empty waiter list.
+//
+// Programs containing a stray Unlock (misuse) are held to a weaker
+// standard, described on checkMisuse.
+//
+// # How we know the checker works
+//
+// A checker that never fails is only evidence if it is able to fail.
+// The modelBug constants are deliberately broken versions of the
+// protocol, and TestModel_CatchesSeededBugs requires the checker to
+// reject every one of them.
+//
+// # What it does not show
+//
+//   - It checks this model, not the compiled code. The steps are a
+//     transcription of fifomu.go, kept deliberately literal, but
+//     nothing verifies mechanically that the two agree.
+//   - It covers only small cases: a handful of threads running a few
+//     operations each, because the number of states grows steeply
+//     (see TestModel_ExhaustiveInterleavings). A bug that needs more
+//     threads or longer programs is outside what it explores.
+//   - It treats every atomic operation as sequentially consistent,
+//     which is what sync/atomic guarantees.
+//
+// The scenario, stress and soak tests cover the real code at larger
+// sizes, but by sampling.
+//
+// # Prior art
+//
+// The technique is known as "model checking": exploring every reachable
+// state of a finite model of a system and checking a property in each.
+// This file is a small, special-purpose instance of it. It enumerates the
+// states one at a time, which is the simplest form, and its limits
+// are the usual one, known as the state explosion problem.
+//
+//   - Background: https://en.wikipedia.org/wiki/Model_checking
+//   - TLA+, a language for modeling concurrent and distributed
+//     systems, with a model checker:
+//     https://lamport.azurewebsites.net/tla/tla.html
+//   - Spin, a model checker for multi-threaded software:
+//     https://spinroot.com/spin/whatispin.html
+//   - Loom, for Rust, runs a real test under every permitted
+//     interleaving, where this file has to restate the code as a
+//     model: https://github.com/tokio-rs/loom
+//
+// In Go:
+//
+//   - go-weave is the closest relative, and comes from work on the Go
+//     runtime itself. It is a small library for model-checking
+//     concurrent algorithms in Go: you write a model of the algorithm
+//     as ordinary Go code that yields to go-weave's scheduler after
+//     each atomic operation, and the scheduler then runs the model
+//     under every possible schedule. Its models, carrying the Go
+//     Authors' copyright, include the runtime's rwmutex, several
+//     garbage-collector write-barrier designs, and a proposed
+//     scheduler change.
+//     https://github.com/aclements/go-misc/tree/master/go-weave
+//
+//     It is relevant for two reasons. It shows the approach taken
+//     here, a hand-written model in Go explored exhaustively, being
+//     used on code where the stakes are high. And it shares this
+//     file's main limitation: its models are also transcriptions of
+//     the real code, kept in step by hand. The difference is one of
+//     form. A go-weave model reads like the code it models; here each
+//     step is written out as an explicit state transition, and the
+//     states already visited are remembered so that none is explored
+//     twice.
+//   - etcd's Raft library keeps a TLA+ specification of its algorithm
+//     beside the code, and also checks traces of the implementation
+//     against it: https://github.com/etcd-io/raft/tree/main/tla
+//   - CockroachDB keeps TLA+ specifications of some of its protocols:
+//     https://github.com/cockroachdb/cockroach/tree/master/docs/tla-plus
+//
+// # If you change the locking code
+//
+// Because the model is maintained by hand, a change to the code that
+// is not mirrored here leaves this file checking the old protocol,
+// and passing. Update it whenever a change alters what is read or
+// written, in what order, or under which lock:
+//
+//   - Any change to the order or kind of operations on next, serving
+//     or the inner mutex, in Lock, lockSlow, LockContext,
+//     lockContextSlow, TryLock, Unlock, unlockSlow, handoff, repair,
+//     abandon or served. Mirror it in step, stepUnlock or stepHandoff,
+//     adding or removing pc constants so that each step still contains
+//     at most one such operation.
+//   - Any change to what the waiter list holds or how it is ordered,
+//     merged or pruned (list.go), or to how a waiter is signaled.
+//     Mirror it in insert, tombstone and the steps that use them.
+//   - A new or changed invariant in fifomu.go. Mirror it in check.
+//   - A new operation, or a new way for one to end. Add it to the
+//     program alphabet (modelThread.prog) and to the generated
+//     configurations.
+//   - A new guard against a hazard. Add a modelBug that removes the
+//     guard, and require it to be caught in
+//     TestModel_CatchesSeededBugs.
+//
+// No update is needed for changes that leave that sequence alone:
+// comments and documentation, tests, renames, or how waiter channels
+// are pooled.
+//
+// After updating, run the model at CI bounds (see the exhaustive job
+// in .github/workflows/go.yml), not only at the defaults.
+//
+// # Where to start reading
+//
+// The pc constants list the steps. step, stepUnlock and stepHandoff
+// are the transcription of fifomu.go. check and checkFinal are the
+// properties. explore is the search, and the TestModel_ functions at
+// the end choose the programs and bounds.
 
 // Program counters: where a model thread is within an operation.
 const (

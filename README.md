@@ -228,7 +228,7 @@ goroutine is left behind.
 - **Exhaustive scenarios.** Every sequence of `Lock`, `LockContext`,
   `TryLock`, `Unlock` and cancellation up to a fixed length, checked step
   by step against a trivially correct reference model.
-- **Model checker.** The locking protocol restated as a state machine,
+- **Model checker.** `fifomu`'s locking algorithm restated as a state machine,
   with every interleaving of a few threads checked for mutual exclusion,
   FIFO order and freedom from deadlock. It checks the protocol, not the
   compiled code, and must catch bugs seeded on purpose.
