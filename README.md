@@ -253,6 +253,53 @@ single runner, with the difference reported by `benchstat`.
 - **Test-only dependency:** [`go.uber.org/goleak`](https://pkg.go.dev/go.uber.org/goleak).
 
 
+## Changelog
+
+### v0.3.0 (unreleased)
+
+`Mutex` is now a ticket lock, and grants the lock in strict ticket order.
+
+Earlier versions didn't fully live up to the FIFO claim. Goroutines in the
+waiter queue were served in order, but a caller's place was only fixed once
+it joined the queue. In the brief window between calling `Lock` and getting
+there, a later caller could get in ahead. This only happened under
+contention heavy enough for callers to race to join the queue. This release
+closes that window: a caller's place is fixed by a single atomic step at
+the top of `Lock`.
+
+The API is unchanged, but three behaviors differ:
+
+- `TryLock` fails while another caller is in the middle of acquiring an
+  unlocked mutex.
+- An unlocked mutex is reserved for the next ticket holder, even if that
+  goroutine isn't running yet.
+- `LockContext(nil)` always panics. It used to succeed if the mutex was
+  free.
+
+Compared with v0.2.0, an uncontended `Lock` takes about half the time, and
+contended operations are up to 10% slower.
+
+### v0.2.0 (2026-05-23)
+
+- Fixed a deadlock in `LockContext` when a context cancellation raced
+  with `Unlock`.
+- A `Mutex` is usable again after recovering from the "unlock of unlocked
+  mutex" panic.
+- Requires Go 1.26.
+
+### v0.1.2 (2024-03-12)
+
+- Lowered the required Go version from 1.21 to 1.20.
+
+### v0.1.1 (2024-01-19)
+
+- Internal simplification and more tests. No behavior change.
+
+### v0.1.0 (2024-01-19)
+
+- Initial release.
+
+
 ## Related
 
 - [`streamcache`](https://github.com/neilotoole/streamcache) uses `fifomu` to ensure fairness
