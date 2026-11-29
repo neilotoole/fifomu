@@ -1,3 +1,13 @@
+// Use of this source code is governed by the MIT license that can be
+// found in the LICENSE file.
+//
+// Portions of this file are adapted from the Go standard library's
+// container/list package:
+//
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of those portions is governed by a BSD-style
+// license that can be found in the LICENSE-go file.
+
 package fifomu
 
 import (

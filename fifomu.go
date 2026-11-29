@@ -1,6 +1,12 @@
-// Copyright 2017 The Go Authors. All rights reserved.
-// Use of this source code is governed by a BSD-style
-// license that can be found in the LICENSE file.
+// Use of this source code is governed by the MIT license that can be
+// found in the LICENSE file.
+//
+// Portions of this file are adapted from golang.org/x/sync/semaphore
+// and from the Go standard library's sync package:
+//
+// Copyright 2009, 2017 The Go Authors. All rights reserved.
+// Use of those portions is governed by a BSD-style
+// license that can be found in the LICENSE-go file.
 
 // Package fifomu provides a Mutex that grants the lock in strict
 // first-come, first-served order: each caller takes a ticket as it enters

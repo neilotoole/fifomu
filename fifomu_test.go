@@ -1,6 +1,11 @@
+// This file is adapted from the Go standard library's sync/mutex_test.go:
+//
 // Copyright 2009 The Go Authors. All rights reserved.
 // Use of this source code is governed by a BSD-style
-// license that can be found in the LICENSE file.
+// license that can be found in the LICENSE-go file.
+//
+// Changes to it are governed by the MIT license that can be found in the
+// LICENSE file.
 
 // GOMAXPROCS=10 go test
 

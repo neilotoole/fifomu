@@ -303,3 +303,15 @@ contended operations are up to 10% slower.
 - [`streamcache`](https://github.com/neilotoole/streamcache) uses `fifomu` to ensure fairness
   for concurrent readers of a stream.
 - [`sq`](https://github.com/neilotoole/sq) uses `fifomu` indirectly via `streamcache`.
+
+
+## License
+
+`fifomu` is released under the [MIT license](LICENSE).
+
+Parts of it are adapted from the Go project: the tests in `fifomu_test.go`
+from the standard library's `sync` package, and portions of `fifomu.go` and
+`list.go` from `sync`, `container/list` and
+[`golang.org/x/sync/semaphore`](https://pkg.go.dev/golang.org/x/sync/semaphore).
+Those parts are copyright The Go Authors and are used under the BSD-style
+license in [LICENSE-go](LICENSE-go).
