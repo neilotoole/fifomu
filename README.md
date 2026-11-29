@@ -255,27 +255,30 @@ for a set time across architectures and `GOMAXPROCS` values.
 
 ### v0.3.0 (unreleased)
 
-`Mutex` is now a ticket lock, and grants the lock in strict ticket order.
+`Mutex` is now a ticket lock: a caller's place in line is fixed by a single
+atomic step at the top of `Lock`, and the lock is granted strictly in that
+order. See [#12](https://github.com/neilotoole/fifomu/pull/12) for the
+details.
 
 Earlier versions didn't fully live up to the FIFO claim. Goroutines in the
 waiter queue were served in order, but a caller's place was only fixed once
-it joined the queue. In the brief window between calling `Lock` and getting
-there, a later caller could get in ahead. This only happened under
-contention heavy enough for callers to race to join the queue. This release
-closes that window: a caller's place is fixed by a single atomic step at
-the top of `Lock`.
+it joined the queue, and under contention a later caller could join ahead
+of it. In measurements with greedy competitors this affected up to about 3%
+of contended acquisitions, usually by a single place. That window is now a
+few instructions wide; see [FIFO guarantee](#fifo-guarantee).
 
 The API is unchanged, but three behaviors differ:
 
-- `TryLock` returns `false` while another caller is in the middle of
-  acquiring an unlocked mutex.
-- An unlocked mutex is reserved for the next ticket holder, even if that
-  goroutine isn't running yet.
-- `LockContext(nil)` always panics. It used to succeed if the mutex was
-  free.
+- **`TryLock`** returns `false` if an earlier caller is part-way through
+  `Lock` or `LockContext`, even if the mutex is momentarily free. In v0.2.0
+  it could succeed.
+- **`Lock` and `LockContext`** wait behind such a caller, where in v0.2.0
+  they could take the mutex ahead of it.
+- **`LockContext(nil)`** always panics. In v0.2.0 it succeeded if the mutex
+  was free.
 
-Compared with v0.2.0, an uncontended `Lock` takes about half the time, and
-contended operations are up to 10% slower.
+Compared with v0.2.0, an uncontended `Lock` takes about half the time, but
+contended locking is roughly 5% to 10% slower, depending on the workload.
 
 ### v0.2.0 (2026-05-23)
 
