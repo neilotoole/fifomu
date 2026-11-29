@@ -118,13 +118,18 @@ order that is strictly FIFO, not call order.
 
 ### Differences from `sync.Mutex`
 
-- **`TryLock`** succeeds only if the mutex is unlocked and no other caller
-  holds a ticket for it. This is deliberate: a `TryLock` that took the lock
-  ahead of a caller that already had its place in line would violate FIFO
-  ordering.
-- **`Unlock`** of an unlocked mutex is an ordinary panic, with the same
-  message `sync.Mutex` reports. In `sync.Mutex` it is a fatal error that
-  cannot be recovered.
+- **`TryLock` never jumps the queue.**
+  [`sync.Mutex.TryLock`](https://pkg.go.dev/sync#Mutex.TryLock) takes the
+  lock and returns `true` whenever the mutex happens to be free at that
+  instant, even if other goroutines are waiting for it.
+  [`fifomu.Mutex.TryLock`](https://pkg.go.dev/github.com/neilotoole/fifomu#Mutex.TryLock)
+  returns `false` if any goroutine holds the mutex or is waiting for it;
+  taking the lock would violate FIFO ordering.
+- **Unlocking an unlocked mutex is a panic, not a fatal error.** A package
+  outside the standard library cannot raise the unrecoverable fatal error
+  that [`sync.Mutex.Unlock`](https://pkg.go.dev/sync#Mutex.Unlock) does, so
+  [`fifomu.Mutex.Unlock`](https://pkg.go.dev/github.com/neilotoole/fifomu#Mutex.Unlock)
+  panics with the same message instead. Treat it the same way: as a bug.
 
 ### `LockContext` and cancellation
 
@@ -261,8 +266,8 @@ the top of `Lock`.
 
 The API is unchanged, but three behaviors differ:
 
-- `TryLock` fails while another caller is in the middle of acquiring an
-  unlocked mutex.
+- `TryLock` returns `false` while another caller is in the middle of
+  acquiring an unlocked mutex.
 - An unlocked mutex is reserved for the next ticket holder, even if that
   goroutine isn't running yet.
 - `LockContext(nil)` always panics. It used to succeed if the mutex was
