@@ -1,0 +1,14 @@
+package fifomu
+
+// LockT is Lock, returning the ticket it was issued. It is not part of
+// fifomu: run.sh adds this file to a temporary copy of the source, for
+// the instrumented overtake experiment. The body must stay the same as
+// Lock's, with the ticket returned.
+func (m *Mutex) LockT() uint64 {
+	t := m.next.Add(1) - 1
+	if m.serving.Load() == t {
+		return t
+	}
+	m.lockSlow(t)
+	return t
+}
