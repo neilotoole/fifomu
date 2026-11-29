@@ -27,10 +27,8 @@ method. It depends only on the standard library.
 
 ## When to use
 
-`fifomu.Mutex` is useful when the order in which contending goroutines
-acquire the lock matters, and `sync.Mutex`'s willingness to let a running
-goroutine re-take the lock ahead of sleeping waiters is a problem. Concrete
-examples:
+Use `fifomu.Mutex` when contending goroutines must acquire the lock in the
+order they asked for it. Concrete examples:
 
 - **Streaming fan-out.** A single producer writes bytes to a shared buffer;
   many consumers read from it. Each consumer needs the next chunk in the
@@ -115,11 +113,11 @@ goroutine holds a ticket, no goroutine that takes a later ticket acquires
 the mutex first, however the scheduler treats either of them afterwards.
 
 A caller's place is decided by when it takes its ticket, not by when it
-calls `Lock`. If two goroutines call `Lock` at almost the same instant,
-the one that takes its ticket first goes first. A goroutine that is
-preempted between entering `Lock` and taking its ticket has not yet taken
-a place in line, so a goroutine that calls `Lock` later can take a ticket
-first and acquire the mutex ahead of it.
+calls `Lock`. Taking the ticket is the first thing `Lock` does, so the two
+are normally a few instructions apart and the distinction rarely matters.
+It matters only if a goroutine is preempted in that gap: it has not yet
+taken a place in line, so a goroutine that calls `Lock` later can take a
+ticket first and acquire the mutex ahead of it.
 
 Strict ordering has a cost: an unlocked mutex is reserved for the next
 ticket holder even if that goroutine is not currently running, and

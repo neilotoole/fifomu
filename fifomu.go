@@ -45,11 +45,11 @@
 // afterwards.
 //
 // A caller's place is therefore decided by when it takes its ticket, not
-// by when it calls Lock. If two goroutines call Lock at almost the same
-// instant, the one that takes its ticket first goes first. A goroutine
-// that is preempted between entering Lock and taking its ticket has not
-// yet taken a place in line, so a goroutine that calls Lock later can take
-// a ticket first and acquire the mutex ahead of it.
+// by when it calls Lock. Taking the ticket is the first thing Lock does,
+// so the two are normally a few instructions apart and the distinction
+// rarely matters. It matters only if a goroutine is preempted in that gap:
+// it has not yet taken a place in line, so a goroutine that calls Lock
+// later can take a ticket first and acquire the mutex ahead of it.
 //
 // A ticket abandoned by LockContext (because its ctx is done) is skipped.
 //
