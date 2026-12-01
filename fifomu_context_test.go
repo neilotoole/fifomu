@@ -426,6 +426,24 @@ func BenchmarkLockContext_Contended(b *testing.B) {
 	})
 }
 
+// BenchmarkLockContext_ContendedCancelable is
+// BenchmarkLockContext_Contended with a context that can be canceled
+// (but isn't), so a waiter selects on ctx.Done as well as its waiter
+// channel. The gap to BenchmarkLockContext_Contended is the overhead
+// of using a cancellable context: mostly that select, plus the cost of
+// calling Done on a context that can be canceled.
+func BenchmarkLockContext_ContendedCancelable(b *testing.B) {
+	b.ReportAllocs()
+	var mu fifomu.Mutex
+	ctx := b.Context()
+	b.RunParallel(func(pb *testing.PB) {
+		for pb.Next() {
+			_ = mu.LockContext(ctx)
+			mu.Unlock()
+		}
+	})
+}
+
 // BenchmarkLockContext_Cancel measures the slow-path cancel
 // handler. The mutex is held for the entire benchmark, forcing
 // every LockContext call through queue-then-cancel-then-dequeue.
