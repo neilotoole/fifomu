@@ -270,8 +270,18 @@ func (m *Mutex) lockContextSlow(ctx context.Context, t uint64) error {
 	elem := m.waiters.insert(t, w)
 	m.mu.Unlock()
 
+	done := ctx.Done()
+	if done == nil {
+		// ctx can never be canceled (context.Background and the
+		// like), so wait as Lock does. A select whose ctx case can
+		// never fire would block just the same, but costs more.
+		w.wait()
+		waiterPool.Put(w)
+		return nil
+	}
+
 	select {
-	case <-ctx.Done():
+	case <-done:
 		err := context.Cause(ctx)
 		m.mu.Lock()
 		if w.tryReceive() {
@@ -561,10 +571,10 @@ func (w waiter) signal() {
 	}
 }
 
-// wait blocks until signal is called on w. Used by Lock, which has
-// no cancellation channel to watch. LockContext cannot use this
-// directly — it needs to select on ctx.Done too — so it writes
-// `case <-w:` inline instead.
+// wait blocks until signal is called on w. Used by Lock, and by
+// LockContext when ctx can never be canceled, neither of which has a
+// cancellation channel to watch. Otherwise LockContext needs to
+// select on ctx.Done too, so it writes `case <-w:` inline instead.
 func (w waiter) wait() {
 	<-w
 }

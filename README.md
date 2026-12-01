@@ -158,7 +158,10 @@ runs, with its variation, as reported by
 - **Contended:** roughly 1.5× to 3× slower than `sync.Mutex`.
 - **`MutexSpin`:** about 10× slower. This workload rewards spinning, and
   a FIFO mutex can't spin.
-- **`LockContext`:** roughly 10% slower than `Lock` when contended.
+- **`LockContext`:** the same as `Lock` with a context that can't be
+  canceled, such as `context.Background()`. With one that can, roughly a
+  third slower than `Lock` when contended, because a waiter also has to
+  watch `ctx.Done()`.
 - **Allocations:** none per operation in these benchmarks. An uncontended
   call never allocates, and a caller that has to wait reuses pooled
   objects.
@@ -205,8 +208,9 @@ list of waiters.
   wakes that ticket's waiter. If that caller hasn't queued yet, it finds
   its ticket being served when it gets there, so `Unlock` never waits for
   it.
-- **`LockContext`** also waits on `ctx.Done()`. A canceled caller leaves a
-  tombstone under its ticket, which is skipped when its turn comes.
+- **`LockContext`** also waits on `ctx.Done()`, if `ctx` can be canceled.
+  A canceled caller leaves a tombstone under its ticket, which is skipped
+  when its turn comes.
 - **`TryLock`** succeeds only if the mutex is unlocked and no ticket is
   outstanding.
 
@@ -252,6 +256,12 @@ for a set time across architectures and `GOMAXPROCS` values.
 
 
 ## Changelog
+
+### Unreleased
+
+- **`LockContext`** with a context that can never be canceled, such as
+  `context.Background()`, now waits the way `Lock` does, and costs the same.
+  It used to cost about 12% more than `Lock` when contended.
 
 ### v0.3.0 (2026-11-29)
 
