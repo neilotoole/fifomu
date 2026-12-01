@@ -429,8 +429,9 @@ func BenchmarkLockContext_Contended(b *testing.B) {
 // BenchmarkLockContext_ContendedCancelable is
 // BenchmarkLockContext_Contended with a context that can be canceled
 // (but isn't), so a waiter selects on ctx.Done as well as its waiter
-// channel. The gap to BenchmarkLockContext_Contended is the cost of
-// that select.
+// channel. The gap to BenchmarkLockContext_Contended is the overhead
+// of using a cancellable context: mostly that select, plus the cost of
+// calling Done on a context that can be canceled.
 func BenchmarkLockContext_ContendedCancelable(b *testing.B) {
 	b.ReportAllocs()
 	var mu fifomu.Mutex
