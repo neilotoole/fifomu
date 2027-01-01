@@ -52,7 +52,7 @@ jobs:
           go-version: '1.27'
 
       - name: Lint
-        uses: golangci/golangci-lint-action@v9
+        uses: golangci/golangci-lint-action@v10
         with:
           # Dependabot does not track this input: bump it by hand, and
           # keep it in step with the version used locally. v2.15.0 is
